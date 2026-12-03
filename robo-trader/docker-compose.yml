@@ -1,0 +1,20 @@
+services:
+  robo-trader:
+    build: .
+    container_name: robo-trader
+    ports:
+      - "8000:8000"
+    environment:
+      OWNER_PIN: ${OWNER_PIN:-2468}
+      DATA_MODE: ${DATA_MODE:-demo}
+      EXCHANGE: ${EXCHANGE:-binance}
+      SYMBOLS: ${SYMBOLS:-BTCUSDT}
+      TIMEFRAME: ${TIMEFRAME:-15m}
+      TRADING_MODE: ${TRADING_MODE:-paper}
+      AUTO_START: ${AUTO_START:-false}
+    volumes:
+      - robo-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  robo-data:

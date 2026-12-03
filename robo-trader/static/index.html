@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Robô Trader — Análise Gráfica Automatizada</title>
+<link rel="stylesheet" href="styles.css" />
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">🤖</span>
+    <div>
+      <h1>Robô Trader</h1>
+      <div class="sub">análise de padrões gráficos · Binance · Bybit · OKX</div>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <span id="badge-exchange" class="badge">—</span>
+    <span id="badge-mode" class="badge">—</span>
+    <span id="badge-status" class="badge status-off"><span class="dot"></span> parado</span>
+    <div class="equity-box">
+      <span class="lbl">Patrimônio (paper)</span>
+      <strong id="hdr-equity">—</strong>
+    </div>
+  </div>
+</header>
+
+<div class="controls">
+  <label class="chk" title="Somente com autorização do dono (PIN). Negocia em modo paper/testnet — nunca movimenta dinheiro real.">
+    <input type="checkbox" id="chk-auto" /> permitir auto-trade
+  </label>
+  <button id="btn-start" class="btn btn-green" disabled>▶ Iniciar robô</button>
+  <button id="btn-stop" class="btn btn-gray" disabled>⏸ Parar</button>
+  <button id="btn-kill" class="btn btn-red" title="Interrompe tudo imediatamente (não exige token)">🛑 KILL</button>
+  <button id="btn-auth" class="btn btn-blue">🔑 Autorizar dono (PIN)</button>
+  <span id="auth-state" class="auth-state">não autorizado</span>
+</div>
+
+<div class="banner">
+  ⚠️ <strong>Transparência primeiro:</strong> este app roda em modo <strong>Demo/Paper</strong> — dinheiro 100% fictício.
+  Não existe (e nunca existirá) endpoint de saque ou transferência. Nenhuma estratégia garante 80% de acerto —
+  isso não existe de forma sustentável. As taxas abaixo vêm de estudos públicos (Bulkowski e outros) e a aba
+  <em>Backtest</em> mede a assertividade <strong>real</strong> no mercado simulado/real, com custos e sem lookahead.
+</div>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="painel">📊 Painel</button>
+  <button class="tab" data-tab="estrategias">🧠 Estratégias</button>
+  <button class="tab" data-tab="backtest">🧪 Backtest</button>
+  <button class="tab" data-tab="sinais">📡 Sinais</button>
+  <button class="tab" data-tab="negociacoes">💼 Negociações</button>
+  <button class="tab" data-tab="api">🔌 API</button>
+  <button class="tab" data-tab="riscos">🛡️ Riscos &amp; Deploy</button>
+</nav>
+
+<main>
+
+<!-- ================= PAINEL ================= -->
+<section id="tab-painel" class="tab-section active">
+  <div class="cards">
+    <div class="card"><span class="lbl">Patrimônio total</span><strong id="card-equity">—</strong><span class="hint" id="card-price">preço: —</span></div>
+    <div class="card"><span class="lbl">P&L aberto</span><strong id="card-upnl">—</strong><span class="hint">marcado a mercado</span></div>
+    <div class="card"><span class="lbl">P&L realizado hoje</span><strong id="card-daily">—</strong><span class="hint" id="card-daily-limit">limite diário: —</span></div>
+    <div class="card"><span class="lbl">Posições abertas</span><strong id="card-positions">—</strong><span class="hint" id="card-bars">velas processadas: —</span></div>
+    <div class="card"><span class="lbl">Trades (sessão)</span><strong id="card-trades">—</strong><span class="hint">histórico salvo em data/</span></div>
+    <div class="card"><span class="lbl">Assertividade medida</span><strong id="card-winrate">—</strong><span class="hint">trades fechados nesta instância</span></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2 id="chart-title">Gráfico — candles + EMA20/EMA50 + volume</h2>
+      <span class="hint" id="chart-src">fonte: —</span>
+    </div>
+    <div id="chart-main"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <div class="panel-head"><h2>Posições abertas</h2></div>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Símbolo</th><th>Lado</th><th>Qtd</th><th>Entrada</th><th>Atual</th><th>Stop</th><th>Alvo</th><th>P&L</th><th>Estratégia</th></tr></thead>
+          <tbody id="tbl-positions"><tr><td colspan="9" class="empty">nenhuma posição aberta</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Atividade do robô</h2></div>
+      <div id="log-events" class="log"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>Configuração do dono</h2><span class="hint">requer autorização (PIN)</span></div>
+    <form id="cfg-form" class="cfg-form">
+      <label>Risco por trade (%)<input type="number" id="cfg-risk" step="0.1" min="0.1" max="5" /></label>
+      <label>Score mínimo (confluência)<input type="number" id="cfg-score" step="0.25" min="0.5" max="5" /></label>
+      <label>Alvo (R)<input type="number" id="cfg-tp" step="0.25" min="0.5" max="10" /></label>
+      <label>Máx. posições<input type="number" id="cfg-maxpos" step="1" min="1" max="10" /></label>
+      <label>Símbolos (vírgula)<input type="text" id="cfg-symbol" placeholder="BTCUSDT" /></label>
+      <label>Timeframe
+        <select id="cfg-tf">
+          <option>1m</option><option>5m</option><option>15m</option><option>1h</option><option>4h</option><option>1d</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-blue">💾 Salvar configuração</button>
+    </form>
+  </div>
+</section>
+
+<!-- ================= ESTRATÉGIAS ================= -->
+<section id="tab-estrategias" class="tab-section">
+  <div class="panel">
+    <div class="panel-head"><h2>Estratégias do robô (pesquisadas na internet)</h2></div>
+    <p class="hint">Cada estratégia combina padrões gráficos com confirmações. O robô só opera quando o
+      <strong>score de confluência</strong> atinge o mínimo configurado e — quando várias estratégias concordam
+      na mesma vela — ganha um "voto" extra. Fontes: Thomas Bulkowski (Encyclopedia of Candlestick Charts),
+      Larry Connors (Short Term Trading Strategies That Work), QuantifiedStrategies, ChartSnipe, TradingSim,
+      TitanFX e estudo out-of-sample de cripto de 2026 (10+ pares, 6 anos).</p>
+    <div id="strat-cards" class="strat-cards"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Confiabilidade histórica dos padrões candlestick</h2><span class="hint" id="pat-source">—</span></div>
+    <p class="hint">Taxa de <strong>reversão histórica</strong> dos padrões (testes de Bulkowski em ações/índices e
+      estudos 2024–2026). Não é garantia de lucro nem win rate de estratégia — padrões sem confirmação (volume,
+      suporte, vela de follow-through) falham a maioria das vezes; com confirmação, sobem de ~41–47% para ~60–78%.</p>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Padrão</th><th>Descrição</th><th>Lado</th><th>Confiabilidade histórica</th></tr></thead>
+        <tbody id="tbl-patterns"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BACKTEST ================= -->
+<section id="tab-backtest" class="tab-section">
+  <div class="panel">
+    <div class="panel-head"><h2>Backtest com custos (fee 0,1% + slippage 0,05%)</h2></div>
+    <div class="bt-controls">
+      <label>Símbolo <input type="text" id="bt-symbol" placeholder="BTCUSDT" /></label>
+      <label>Timeframe
+        <select id="bt-tf"><option>1m</option><option>5m</option><option selected>15m</option><option>1h</option><option>4h</option><option>1d</option></select>
+      </label>
+      <label>Out-of-sample (%)<input type="number" id="bt-split" value="20" min="0" max="50" step="5" /></label>
+      <button id="btn-bt" class="btn btn-blue">🧪 Rodar backtest</button>
+    </div>
+    <p class="hint" id="bt-meta">Roda as 5 estratégias + o ensemble do robô sobre o histórico disponível.
+      A coluna <strong>OOS</strong> mede só a janela final (20% padrão) — a parte mais honesta do resultado,
+      pois nenhum dado dela interferiu na decisão de entrada. Resultado passado não garante resultado futuro.</p>
+    <div id="bt-out"></div>
+  </div>
+</section>
+
+<!-- ================= SINAIS ================= -->
+<section id="tab-sinais" class="tab-section">
+  <div class="panel">
+    <div class="panel-head"><h2>Sinais recentes (análise de cada vela fechada)</h2></div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Hora (UTC)</th><th>Símbolo</th><th>Estratégia</th><th>Padrão</th><th>Lado</th><th>Score</th><th>Confiab.</th><th>Entrada</th><th>Stop</th><th>Alvo</th><th>Ação</th><th>Motivo / decisão</th></tr></thead>
+        <tbody id="tbl-signals"><tr><td colspan="12" class="empty">aguardando o robô processar velas…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= NEGOCIAÇÕES ================= -->
+<section id="tab-negociacoes" class="tab-section">
+  <div class="panel">
+    <div class="panel-head"><h2>Curva de patrimônio (paper)</h2></div>
+    <div id="chart-equity"></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>Histórico de trades</h2><span class="hint" id="trades-count"></span></div>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Abertura</th><th>Fechamento</th><th>Símbolo</th><th>Lado</th><th>Qtd</th><th>Entrada</th><th>Saída</th><th>P&L</th><th>P&L %</th><th>Motivo saída</th><th>Estratégia</th><th>Padrão</th></tr></thead>
+        <tbody id="tbl-trades"><tr><td colspan="12" class="empty">nenhum trade fechado ainda</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ================= API ================= -->
+<section id="tab-api" class="tab-section">
+  <div class="panel">
+    <div class="panel-head"><h2>API gerada pelo app</h2></div>
+    <p class="hint">Toda a operação do robô é controlada por esta API REST (a mesma que este painel usa).
+      <strong>Segurança por design:</strong> não existe endpoint de saque, transferência ou qualquer função que
+      movimente dinheiro. As ações de negociação só funcionam nos modos paper (fictício) ou testnet
+      (dinheiro fictício da exchange de testes). Escrita exige token do dono (PIN).</p>
+    <div class="tbl-wrap">
+      <table class="tbl tbl-api">
+        <thead><tr><th>Método</th><th>Endpoint</th><th>Auth</th><th>Descrição</th></tr></thead>
+        <tbody>
+          <tr><td>GET</td><td><code>/api/health</code></td><td>—</td><td>status do servidor</td></tr>
+          <tr><td>GET</td><td><code>/api/status</code></td><td>—</td><td>estado completo do robô (equity, modo, auto-trade, kill…)</td></tr>
+          <tr><td>POST</td><td><code>/api/auth/authorize</code></td><td>PIN</td><td><code>{"pin":"…"}</code> → token de dono (validade TOKEN_HOURS)</td></tr>
+          <tr><td>POST</td><td><code>/api/robot/start</code></td><td>token</td><td><code>{"token":"…","auto_trade":true|false}</code> — liga análise (e negociação se auto_trade)</td></tr>
+          <tr><td>POST</td><td><code>/api/robot/stop</code></td><td>token</td><td>para o robô</td></tr>
+          <tr><td>POST</td><td><code>/api/robot/kill</code></td><td>—</td><td>kill switch de emergência (ação protetiva, sem token)</td></tr>
+          <tr><td>GET</td><td><code>/api/market/candles</code></td><td>—</td><td><code>?symbol=&amp;timeframe=&amp;limit=</code> — candles (demo ou exchange real)</td></tr>
+          <tr><td>GET</td><td><code>/api/signals</code></td><td>—</td><td>sinais das estratégias na vela mais recente</td></tr>
+          <tr><td>GET</td><td><code>/api/positions</code></td><td>—</td><td>posições abertas com P&L</td></tr>
+          <tr><td>GET</td><td><code>/api/trades</code></td><td>—</td><td>histórico de trades fechados</td></tr>
+          <tr><td>GET</td><td><code>/api/equity</code></td><td>—</td><td>curva de patrimônio</td></tr>
+          <tr><td>GET</td><td><code>/api/events</code></td><td>—</td><td>log de eventos do robô</td></tr>
+          <tr><td>GET</td><td><code>/api/strategies</code></td><td>—</td><td>estratégias + tabela de confiabilidade dos padrões + fontes</td></tr>
+          <tr><td>POST</td><td><code>/api/backtest</code></td><td>—</td><td><code>{"symbol","timeframe","split"}</code> — backtest com custos + OOS</td></tr>
+          <tr><td>GET/POST</td><td><code>/api/config</code></td><td>token</td><td>ler/ajustar risco, score mínimo, alvo, símbolo, timeframe</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>Exemplos (curl)</h3>
+    <pre class="code"># 1) autorizar o dono e guardar o token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/authorize \
+  -H 'Content-Type: application/json' -d '{"pin":"2468"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+
+# 2) ligar o robô SOMENTE em análise (sem negociar)
+curl -s -X POST http://localhost:8000/api/robot/start \
+  -H 'Content-Type: application/json' -d "{\"token\":\"$TOKEN\",\"auto_trade\":false}"
+
+# 3) ligar com auto-trade paper (dono autorizou)
+curl -s -X POST http://localhost:8000/api/robot/start \
+  -H 'Content-Type: application/json' -d "{\"token\":\"$TOKEN\",\"auto_trade\":true}"
+
+# 4) backtest da estratégia de reversão
+curl -s -X POST http://localhost:8000/api/backtest \
+  -H 'Content-Type: application/json' -d '{"symbol":"BTCUSDT","timeframe":"15m","split":0.2}'
+
+# 5) emergência
+curl -s -X POST http://localhost:8000/api/robot/kill</pre>
+  </div>
+</section>
+
+<!-- ================= RISCOS & DEPLOY ================= -->
+<section id="tab-riscos" class="tab-section">
+  <div class="panel risk">
+    <div class="panel-head"><h2>🛡️ Avisos de risco (leia antes de ligar o auto-trade)</h2></div>
+    <ul>
+      <li><strong>Nenhum robô garante 80% de acerto.</strong> Os melhores padrões documentados publicamente
+        (Bulkowski) revertem 59–79% das vezes em testes históricos em ações — e isso é taxa de reversão do
+        padrão, não lucro. Com custos, slippage e mercados ruins, win rate de 40–55% com <em>expectancy</em>
+        positiva já é um sistema bom. Estudos out-of-sample de 2026 mostraram que 13 estratégias famosas
+        falharam após custos em cripto. Desconfie de qualquer promessa de 80%+.</li>
+      <li><strong>Resultado passado não garante resultado futuro.</strong> Use a aba Backtest (com out-of-sample)
+        para medir a assertividade real antes de confiar no robô.</li>
+      <li><strong>Este app não movimenta dinheiro real.</strong> Modos: <code>paper</code> (simulação interna,
+        padrão) e <code>testnet</code> (ordens na Binance Testnet, dinheiro fictício). Não existe endpoint de
+        saque/transferência no código — por design.</li>
+      <li><strong>Se um dia conectar ordens reais</strong> (fora do escopo deste app), use chaves de API
+        somente com "spot trading" habilitado, <strong>saques DESABILITADOS</strong> e whitelist de IP.</li>
+      <li>Isto é uma ferramenta educacional, <strong>não é recomendação de investimento</strong>. Opere o que
+        puder perder.</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>☁️ Operar em nuvem 24/7</h2></div>
+    <ol class="steps">
+      <li><strong>Com Docker (recomendado):</strong> <code>docker compose up -d</code> na pasta <code>robo-trader</code> — o robô sobe em <code>:8000</code>.</li>
+      <li><strong>Render / Railway / Fly.io:</strong> conecte o repositório, deploy do diretório <code>robo-trader</code>
+        (Dockerfile pronto), defina as variáveis de ambiente e exponha a porta 8000.</li>
+      <li><strong>VPS (Ubuntu):</strong> <code>pip install -r requirements.txt && uvicorn app.main:app --host 0.0.0.0 --port 8000</code>
+        (ou use o <code>run.sh</code>), de preferência atrás de um proxy com HTTPS.</li>
+      <li><strong>Dados reais (sem chave):</strong> <code>DATA_MODE=live EXCHANGE=binance SYMBOLS=BTCUSDT,ETHUSDT TIMEFRAME=15m</code>
+        — candles públicos de Binance/Bybit/OKX. Negociação continua <code>paper</code> (fictícia).</li>
+      <li><strong>Testnet real (opcional):</strong> crie chaves em <a href="https://testnet.binance.vision" target="_blank" rel="noopener">testnet.binance.vision</a>
+        e defina <code>TRADING_MODE=testnet BINANCE_TESTNET_KEY=… BINANCE_TESTNET_SECRET=…</code>.</li>
+      <li><strong>Segurança:</strong> troque <code>OWNER_PIN</code> (padrão 2468), proteja o painel com HTTPS e não exponha a API publiquamente sem proxy/auth adicional.</li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<!-- modal PIN -->
+<div id="pin-modal" class="modal hidden">
+  <div class="modal-box">
+    <h3>🔑 Autorização do dono da conta</h3>
+    <p class="hint">O robô só liga/negocia com o PIN do dono. PIN padrão de demonstração: <code>2468</code>
+      (troque no servidor com <code>OWNER_PIN</code>).</p>
+    <input type="password" id="pin-input" placeholder="PIN do dono" autocomplete="off" />
+    <div id="pin-error" class="pin-error"></div>
+    <div class="modal-actions">
+      <button id="btn-pin-cancel" class="btn btn-gray">Cancelar</button>
+      <button id="btn-pin-ok" class="btn btn-blue">Autorizar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<footer class="footer">
+  Robô Trader v1.0 · modo de dados e negócio configuráveis por variáveis de ambiente ·
+  dados demo são sintéticos; no modo live os candles vêm das exchanges públicas · isto não é recomendação de investimento.
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

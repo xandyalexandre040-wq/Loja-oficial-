@@ -1,0 +1,1 @@
+# Robô Trader — app package
