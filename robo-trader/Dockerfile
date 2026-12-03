@@ -16,4 +16,5 @@ ENV HOST=0.0.0.0 \
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Usa a porta que a nuvem injeta ($PORT: Render/Fly/Railway) ou 8000 por padrão
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

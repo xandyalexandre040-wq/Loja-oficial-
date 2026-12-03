@@ -1,0 +1,31 @@
+# ============================================================
+# Render Blueprint — deploy em 1 clique (plano FREE)
+# ------------------------------------------------------------
+# Como usar:
+# 1) Suba este repositório para o GitHub (já está);
+# 2) Em render.com → New → Blueprint → conecte o repo;
+# 3) O Render lê este arquivo automaticamente e pede só o OWNER_PIN.
+# ============================================================
+services:
+  - type: web
+    name: robo-trader
+    runtime: docker
+    rootDir: robo-trader
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: OWNER_PIN          # TROQUE: defina um PIN seu no dashboard do Render
+        sync: false             # (sync:false = o Render pergunta na hora do deploy)
+      - key: DATA_MODE
+        value: demo             # depois de conferir, troque para "live" (candles reais)
+      - key: EXCHANGE
+        value: binance          # binance | bybit | okx
+      - key: SYMBOLS
+        value: BTCUSDT          # ex.: BTCUSDT,ETHUSDT
+      - key: TIMEFRAME
+        value: 15m              # 1m | 5m | 15m | 1h | 4h | 1d
+      - key: TRADING_MODE
+        value: paper            # paper | testnet — SEMPRE dinheiro fictício
+      - key: AUTO_START
+        value: "false"          # true = inicia analisando no boot (auto-trade só com PIN)
